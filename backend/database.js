@@ -7,7 +7,8 @@ if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'network-monitor.db');
+// 允许通过环境变量覆盖数据库路径（测试时可指向临时库），默认保持原有路径不变
+const dbPath = process.env.DB_PATH || path.join(dataDir, 'network-monitor.db');
 const db = new sqlite3.Database(dbPath);
 
 function run(sql, params = []) {
@@ -88,9 +89,49 @@ async function init() {
 
     CREATE INDEX IF NOT EXISTS idx_device_status_device_id ON device_status(device_id);
     CREATE INDEX IF NOT EXISTS idx_device_status_last_check ON device_status(last_check DESC);
+
+    -- 故障事件机制：每设备的连续计数与确认状态（服务重启后从这里恢复）
+    CREATE TABLE IF NOT EXISTS device_state (
+      device_id INTEGER PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'pending',
+      consecutive_offline INTEGER NOT NULL DEFAULT 0,
+      consecutive_online INTEGER NOT NULL DEFAULT 0,
+      streak_started_at DATETIME,
+      updated_at DATETIME
+    );
+
+    -- 故障事件：开始/确认/恢复时间与持续时长，恢复后即为历史事件
+    CREATE TABLE IF NOT EXISTS fault_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_id INTEGER NOT NULL,
+      started_at DATETIME NOT NULL,
+      confirmed_at DATETIME NOT NULL,
+      recovered_at DATETIME,
+      duration_ms INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fault_events_device_id ON fault_events(device_id);
+    CREATE INDEX IF NOT EXISTS idx_fault_events_recovered_at ON fault_events(recovered_at DESC);
+    -- 同一设备最多一个未恢复事件（部分唯一索引，重复执行安全）
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_fault_events_open ON fault_events(device_id) WHERE recovered_at IS NULL;
+  `);
+
+  // 为已有设备补齐状态行（旧库升级时幂等执行）
+  await exec(`
+    INSERT OR IGNORE INTO device_state (device_id) SELECT id FROM devices;
   `);
   
   console.log('数据库初始化完成');
+}
+
+function close() {
+  return new Promise((resolve, reject) => {
+    db.close((err) => {
+      if (err) return reject(err);
+      resolve();
+    });
+  });
 }
 
 module.exports = {
@@ -99,5 +140,6 @@ module.exports = {
   get,
   all,
   exec,
-  init
+  init,
+  close
 };

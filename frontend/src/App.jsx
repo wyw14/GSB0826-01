@@ -7,6 +7,7 @@ import DeviceForm from './components/DeviceForm';
 import TopologyView from './components/TopologyView';
 import AuthPage from './components/AuthPage';
 import UserManagement from './components/UserManagement';
+import FaultEventsPanel from './components/FaultEventsPanel';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -26,6 +27,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [currentEvents, setCurrentEvents] = useState([]);
+  const [historyEvents, setHistoryEvents] = useState([]);
 
   const checkAuth = useCallback(async () => {
     if (!api.auth.isAuthenticated()) {
@@ -51,12 +54,16 @@ function App() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [devicesData, statsData] = await Promise.all([
+      const [devicesData, statsData, currentEventsData, historyEventsData] = await Promise.all([
         api.getDevices(),
-        api.getStats()
+        api.getStats(),
+        api.getCurrentEvents(),
+        api.getEventHistory(10)
       ]);
       setDevices(devicesData);
       setStats(statsData);
+      setCurrentEvents(currentEventsData);
+      setHistoryEvents(historyEventsData);
       setError(null);
     } catch (err) {
       setError(err.message || '获取数据失败');
@@ -81,6 +88,8 @@ function App() {
     setCurrentUser(null);
     setDevices([]);
     setStats({ total: 0, online: 0, offline: 0, unknown: 0, avgResponseTime: 0 });
+    setCurrentEvents([]);
+    setHistoryEvents([]);
   };
 
   const handleAddDevice = async (deviceData) => {
@@ -120,7 +129,10 @@ function App() {
   const handleManualCheck = async () => {
     setLoading(true);
     try {
-      await api.checkAll();
+      const result = await api.checkAll();
+      if (result.skipped > 0) {
+        setError(result.message);
+      }
       setTimeout(fetchData, 2000);
     } catch (err) {
       setError(err.message || '手动检查失败');
@@ -273,6 +285,8 @@ function App() {
           )}
 
           <StatsCard stats={stats} />
+
+          <FaultEventsPanel currentEvents={currentEvents} historyEvents={historyEvents} />
 
           <div className="bg-white rounded-lg shadow-sm border border-gray-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border-b">

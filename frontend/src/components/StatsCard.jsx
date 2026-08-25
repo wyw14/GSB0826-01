@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Wifi, WifiOff, Box, Clock } from 'lucide-react';
+import { Activity, Wifi, WifiOff, Box, Clock, AlertTriangle, Hourglass } from 'lucide-react';
 
 export default function StatsCard({ stats }) {
   const onlineRate = stats.total > 0 
@@ -52,6 +52,30 @@ export default function StatsCard({ stats }) {
           <div>
             <p className="text-sm text-gray-500">在线率</p>
             <p className="text-2xl font-bold text-purple-600">{onlineRate}%</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-red-100 text-red-600 rounded-lg">
+            <AlertTriangle size={20} />
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">故障中</p>
+            <p className="text-2xl font-bold text-red-600">{stats.faulting || 0}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
+            <Hourglass size={20} />
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">待确认</p>
+            <p className="text-2xl font-bold text-amber-600">{stats.pending || 0}</p>
           </div>
         </div>
       </div>

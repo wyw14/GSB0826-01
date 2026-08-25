@@ -3,13 +3,14 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const { db, init, all, get, run } = require('./database');
-const { startScheduler, stopScheduler } = require('./scheduler');
+const { startScheduler, stopScheduler, checkAllNow, checkDeviceNow } = require('./scheduler');
+const faultStore = require('./faultStore');
 const { authenticateToken, requireAdmin } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 
 const app = express();
-const PORT = process.env.PORT || 3002;
+const PORT = process.env.PORT || 3104;
 
 const dataDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) {
@@ -25,14 +26,22 @@ app.use('/api/admin', adminRoutes);
 app.get('/api/devices', authenticateToken, async (req, res) => {
   try {
     const devices = await all(`
-      SELECT d.*, 
-        ds.is_online, 
-        ds.response_time, 
+      SELECT d.*,
+        ds.is_online,
+        ds.response_time,
         ds.last_check,
         dst.total_checks,
         dst.online_checks,
         dst.last_online_time,
-        dst.last_offline_time
+        dst.last_offline_time,
+        COALESCE(st.status, 'pending') AS status,
+        COALESCE(st.consecutive_offline, 0) AS consecutive_offline,
+        COALESCE(st.consecutive_online, 0) AS consecutive_online,
+        ev.id AS event_id,
+        ev.started_at AS event_started_at,
+        ev.confirmed_at AS event_confirmed_at,
+        ev.recovered_at AS event_recovered_at,
+        ev.duration_ms AS event_duration_ms
       FROM devices d
       LEFT JOIN (
         SELECT device_id, is_online, response_time, last_check
@@ -44,9 +53,16 @@ app.get('/api/devices', authenticateToken, async (req, res) => {
         )
       ) ds ON d.id = ds.device_id
       LEFT JOIN device_stats dst ON d.id = dst.device_id
+      LEFT JOIN device_state st ON d.id = st.device_id
+      LEFT JOIN fault_events ev ON ev.id = (
+        SELECT fe.id FROM fault_events fe
+        WHERE fe.device_id = d.id
+        ORDER BY fe.id DESC
+        LIMIT 1
+      )
       ORDER BY d.id ASC
     `);
-    
+
     res.json(devices);
   } catch (error) {
     console.error('获取设备列表失败:', error);
@@ -57,15 +73,23 @@ app.get('/api/devices', authenticateToken, async (req, res) => {
 app.get('/api/devices/:id', authenticateToken, async (req, res) => {
   try {
     const device = await get(`
-      SELECT d.*, 
-        ds.is_online, 
-        ds.response_time, 
+      SELECT d.*,
+        ds.is_online,
+        ds.response_time,
         ds.last_check,
         dst.total_checks,
         dst.online_checks,
         dst.total_response_time,
         dst.last_online_time,
-        dst.last_offline_time
+        dst.last_offline_time,
+        COALESCE(st.status, 'pending') AS status,
+        COALESCE(st.consecutive_offline, 0) AS consecutive_offline,
+        COALESCE(st.consecutive_online, 0) AS consecutive_online,
+        ev.id AS event_id,
+        ev.started_at AS event_started_at,
+        ev.confirmed_at AS event_confirmed_at,
+        ev.recovered_at AS event_recovered_at,
+        ev.duration_ms AS event_duration_ms
       FROM devices d
       LEFT JOIN (
         SELECT device_id, is_online, response_time, last_check
@@ -77,6 +101,13 @@ app.get('/api/devices/:id', authenticateToken, async (req, res) => {
         )
       ) ds ON d.id = ds.device_id
       LEFT JOIN device_stats dst ON d.id = dst.device_id
+      LEFT JOIN device_state st ON d.id = st.device_id
+      LEFT JOIN fault_events ev ON ev.id = (
+        SELECT fe.id FROM fault_events fe
+        WHERE fe.device_id = d.id
+        ORDER BY fe.id DESC
+        LIMIT 1
+      )
       WHERE d.id = ?
     `, [req.params.id]);
     
@@ -183,7 +214,10 @@ app.delete('/api/devices/:id', authenticateToken, requireAdmin, async (req, res)
     
     await run('DELETE FROM device_status WHERE device_id = ?', [req.params.id]);
     await run('DELETE FROM device_stats WHERE device_id = ?', [req.params.id]);
+    await run('DELETE FROM device_state WHERE device_id = ?', [req.params.id]);
+    await run('DELETE FROM fault_events WHERE device_id = ?', [req.params.id]);
     await run('DELETE FROM devices WHERE id = ?', [req.params.id]);
+    faultStore.clearDevice(parseInt(req.params.id));
     
     res.json({ success: true });
   } catch (error) {
@@ -195,13 +229,14 @@ app.delete('/api/devices/:id', authenticateToken, requireAdmin, async (req, res)
 app.get('/api/stats', authenticateToken, async (req, res) => {
   try {
     const devices = await all(`
-      SELECT d.id, 
-        ds.is_online, 
+      SELECT d.id,
+        ds.is_online,
         dst.total_checks,
         dst.online_checks,
         dst.total_response_time,
         dst.last_online_time,
-        dst.last_offline_time
+        dst.last_offline_time,
+        COALESCE(st.status, 'pending') AS status
       FROM devices d
       LEFT JOIN (
         SELECT device_id, is_online
@@ -213,12 +248,18 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
         )
       ) ds ON d.id = ds.device_id
       LEFT JOIN device_stats dst ON d.id = dst.device_id
+      LEFT JOIN device_state st ON d.id = st.device_id
     `);
     
     const total = devices.length;
     const online = devices.filter(d => d.is_online === 1).length;
     const offline = devices.filter(d => d.is_online === 0).length;
     const unknown = devices.filter(d => d.is_online === null || d.is_online === undefined).length;
+    const statusCounts = devices.reduce((acc, d) => {
+      const s = d.status || 'pending';
+      acc[s] = (acc[s] || 0) + 1;
+      return acc;
+    }, { pending: 0, faulting: 0, recovered: 0 });
     
     let avgResponseTime = 0;
     const onlineDevicesWithStats = devices.filter(d => d.is_online === 1 && d.total_response_time && d.online_checks);
@@ -243,6 +284,9 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
       online,
       offline,
       unknown,
+      pending: statusCounts.pending,
+      faulting: statusCounts.faulting,
+      recovered: statusCounts.recovered,
       avgResponseTime: Math.round(avgResponseTime),
       uptimePercentages
     });
@@ -252,14 +296,63 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
   }
 });
 
+// 手工触发全部设备检查：正在执行中的设备会被跳过，不会启动第二次探测
 app.post('/api/check', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const { checkAllDevices } = require('./scheduler');
-    await checkAllDevices();
-    res.json({ success: true, message: '已触发所有设备检查' });
+    const { checked, skipped } = await checkAllNow();
+    res.json({
+      success: true,
+      checked: checked.length,
+      skipped: skipped.length,
+      skippedDevices: skipped,
+      message: skipped.length > 0
+        ? `已触发 ${checked.length} 台设备检查，${skipped.length} 台正在检查中已跳过`
+        : `已触发 ${checked.length} 台设备检查`
+    });
   } catch (error) {
     console.error('触发检查失败:', error);
     res.status(500).json({ error: '触发检查失败' });
+  }
+});
+
+// 手工触发单台设备检查：若该设备正在执行探测则不重复启动
+app.post('/api/devices/:id/check', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const result = await checkDeviceNow(parseInt(req.params.id));
+    if (result.reason === 'not-found') {
+      return res.status(404).json({ error: '设备不存在' });
+    }
+    if (!result.started) {
+      return res.json({ success: true, started: false, message: '该设备正在检查中，未重复触发' });
+    }
+    res.json({ success: true, started: true, result: result.result });
+  } catch (error) {
+    console.error('触发设备检查失败:', error);
+    res.status(500).json({ error: '触发设备检查失败' });
+  }
+});
+
+// 当前故障（未恢复事件）
+app.get('/api/events/current', authenticateToken, async (req, res) => {
+  try {
+    const events = await faultStore.getCurrentEvents();
+    res.json(events);
+  } catch (error) {
+    console.error('获取当前故障失败:', error);
+    res.status(500).json({ error: '获取当前故障失败' });
+  }
+});
+
+// 历史故障（已恢复事件）
+app.get('/api/events/history', authenticateToken, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit) || 50, 500);
+    const deviceId = req.query.device_id ? parseInt(req.query.device_id) : null;
+    const events = await faultStore.getEventHistory({ deviceId, limit });
+    res.json(events);
+  } catch (error) {
+    console.error('获取历史故障失败:', error);
+    res.status(500).json({ error: '获取历史故障失败' });
   }
 });
 

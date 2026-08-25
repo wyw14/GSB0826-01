@@ -108,6 +108,12 @@ export const api = {
   checkAll: () => request('/check', {
     method: 'POST'
   }),
+  checkDevice: (id) => request(`/devices/${id}/check`, {
+    method: 'POST'
+  }),
+  getCurrentEvents: () => request('/events/current'),
+  getEventHistory: (limit = 50, deviceId = null) =>
+    request(`/events/history?limit=${limit}${deviceId ? `&device_id=${deviceId}` : ''}`),
   
   login: (username, password) => request('/auth/login', {
     method: 'POST',
