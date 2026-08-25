@@ -1,10 +1,10 @@
 import React from 'react';
-import { Activity, Wifi, WifiOff, Box, Clock } from 'lucide-react';
+import { Activity, Box, Clock, AlertTriangle, CheckCircle2, HelpCircle } from 'lucide-react';
 
 export default function StatsCard({ stats }) {
-  const onlineRate = stats.total > 0 
-    ? ((stats.online / stats.total) * 100).toFixed(1) 
-    : 0;
+  const faulted = stats.faulted || 0;
+  const recovered = stats.recovered || 0;
+  const pending = stats.pending || 0;
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -22,36 +22,36 @@ export default function StatsCard({ stats }) {
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-green-100 text-green-600 rounded-lg">
-            <Wifi size={20} />
-          </div>
-          <div>
-            <p className="text-sm text-gray-500">在线设备</p>
-            <p className="text-2xl font-bold text-green-600">{stats.online}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-        <div className="flex items-center gap-3">
           <div className="p-2 bg-red-100 text-red-600 rounded-lg">
-            <WifiOff size={20} />
+            <AlertTriangle size={20} />
           </div>
           <div>
-            <p className="text-sm text-gray-500">离线设备</p>
-            <p className="text-2xl font-bold text-red-600">{stats.offline}</p>
+            <p className="text-sm text-gray-500">故障中</p>
+            <p className="text-2xl font-bold text-red-600">{faulted}</p>
           </div>
         </div>
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-purple-100 text-purple-600 rounded-lg">
-            <Activity size={20} />
+          <div className="p-2 bg-green-100 text-green-600 rounded-lg">
+            <CheckCircle2 size={20} />
           </div>
           <div>
-            <p className="text-sm text-gray-500">在线率</p>
-            <p className="text-2xl font-bold text-purple-600">{onlineRate}%</p>
+            <p className="text-sm text-gray-500">已恢复</p>
+            <p className="text-2xl font-bold text-green-600">{recovered}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
+            <HelpCircle size={20} />
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">待确认</p>
+            <p className="text-2xl font-bold text-amber-600">{pending}</p>
           </div>
         </div>
       </div>

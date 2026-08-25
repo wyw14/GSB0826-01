@@ -108,6 +108,9 @@ export const api = {
   checkAll: () => request('/check', {
     method: 'POST'
   }),
+  getCurrentFaults: () => request('/faults/current'),
+  getFaultHistory: (limit = 100, deviceId = null) =>
+    request(`/faults/history?limit=${limit}${deviceId ? `&deviceId=${deviceId}` : ''}`),
   
   login: (username, password) => request('/auth/login', {
     method: 'POST',

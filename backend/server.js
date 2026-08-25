@@ -9,7 +9,7 @@ const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 
 const app = express();
-const PORT = process.env.PORT || 3002;
+const PORT = process.env.PORT || 3103;
 
 const dataDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) {
@@ -32,7 +32,17 @@ app.get('/api/devices', authenticateToken, async (req, res) => {
         dst.total_checks,
         dst.online_checks,
         dst.last_online_time,
-        dst.last_offline_time
+        dst.last_offline_time,
+        dst.confirmed_status,
+        dst.consecutive_offline,
+        dst.consecutive_online,
+        fe.id AS open_event_id,
+        fe.started_at AS open_event_started_at,
+        fe.confirmed_at AS open_event_confirmed_at,
+        lce.started_at AS last_recovered_started_at,
+        lce.confirmed_at AS last_recovered_confirmed_at,
+        lce.recovered_at AS last_recovered_at,
+        lce.duration_ms AS last_recovered_duration_ms
       FROM devices d
       LEFT JOIN (
         SELECT device_id, is_online, response_time, last_check
@@ -44,6 +54,14 @@ app.get('/api/devices', authenticateToken, async (req, res) => {
         )
       ) ds ON d.id = ds.device_id
       LEFT JOIN device_stats dst ON d.id = dst.device_id
+      LEFT JOIN fault_events fe ON d.id = fe.device_id AND fe.status = 'open'
+      LEFT JOIN (
+        SELECT device_id, started_at, confirmed_at, recovered_at, duration_ms
+        FROM fault_events
+        WHERE status = 'closed' AND id IN (
+          SELECT MAX(id) FROM fault_events WHERE status = 'closed' GROUP BY device_id
+        )
+      ) lce ON d.id = lce.device_id
       ORDER BY d.id ASC
     `);
     
@@ -183,6 +201,7 @@ app.delete('/api/devices/:id', authenticateToken, requireAdmin, async (req, res)
     
     await run('DELETE FROM device_status WHERE device_id = ?', [req.params.id]);
     await run('DELETE FROM device_stats WHERE device_id = ?', [req.params.id]);
+    await run('DELETE FROM fault_events WHERE device_id = ?', [req.params.id]);
     await run('DELETE FROM devices WHERE id = ?', [req.params.id]);
     
     res.json({ success: true });
@@ -201,7 +220,8 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
         dst.online_checks,
         dst.total_response_time,
         dst.last_online_time,
-        dst.last_offline_time
+        dst.last_offline_time,
+        dst.confirmed_status
       FROM devices d
       LEFT JOIN (
         SELECT device_id, is_online
@@ -219,6 +239,12 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
     const online = devices.filter(d => d.is_online === 1).length;
     const offline = devices.filter(d => d.is_online === 0).length;
     const unknown = devices.filter(d => d.is_online === null || d.is_online === undefined).length;
+
+    // 基于统一的确认状态统计，与设备卡/拓扑视图口径一致
+    const statusOf = (d) => d.confirmed_status || 'pending';
+    const faulted = devices.filter(d => statusOf(d) === 'faulted').length;
+    const recovered = devices.filter(d => statusOf(d) === 'recovered').length;
+    const pending = devices.filter(d => statusOf(d) === 'pending').length;
     
     let avgResponseTime = 0;
     const onlineDevicesWithStats = devices.filter(d => d.is_online === 1 && d.total_response_time && d.online_checks);
@@ -243,6 +269,9 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
       online,
       offline,
       unknown,
+      faulted,
+      recovered,
+      pending,
       avgResponseTime: Math.round(avgResponseTime),
       uptimePercentages
     });
@@ -254,12 +283,62 @@ app.get('/api/stats', authenticateToken, async (req, res) => {
 
 app.post('/api/check', authenticateToken, requireAdmin, async (req, res) => {
   try {
-    const { checkAllDevices } = require('./scheduler');
-    await checkAllDevices();
-    res.json({ success: true, message: '已触发所有设备检查' });
+    const { manualCheck } = require('./scheduler');
+    // 支持可选 deviceId：手工立即检查单台或全部设备，正在执行的设备会被跳过
+    const deviceId = req.body && req.body.deviceId ? parseInt(req.body.deviceId) : null;
+    const result = await manualCheck(deviceId);
+    res.json({
+      success: true,
+      message: `已触发检查（执行 ${result.checked.length} 台，跳过 ${result.skipped.length} 台正在探测的设备）`,
+      ...result,
+    });
   } catch (error) {
     console.error('触发检查失败:', error);
     res.status(500).json({ error: '触发检查失败' });
+  }
+});
+
+// 当前故障：所有未恢复(open)的故障事件
+app.get('/api/faults/current', authenticateToken, async (req, res) => {
+  try {
+    const faults = await all(`
+      SELECT fe.*, d.name AS device_name, d.address AS device_address, d.type AS device_type
+      FROM fault_events fe
+      JOIN devices d ON d.id = fe.device_id
+      WHERE fe.status = 'open'
+      ORDER BY fe.confirmed_at DESC
+    `);
+    res.json(faults);
+  } catch (error) {
+    console.error('获取当前故障失败:', error);
+    res.status(500).json({ error: '获取当前故障失败' });
+  }
+});
+
+// 历史故障：已恢复(closed)事件，可按 deviceId 过滤
+app.get('/api/faults/history', authenticateToken, async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const deviceId = req.query.deviceId ? parseInt(req.query.deviceId) : null;
+    const params = [];
+    let where = `WHERE fe.status = 'closed'`;
+    if (deviceId) {
+      where += ' AND fe.device_id = ?';
+      params.push(deviceId);
+    }
+    params.push(limit);
+    const faults = await all(`
+      SELECT fe.*, d.name AS device_name, d.address AS device_address, d.type AS device_type
+      FROM fault_events fe
+      JOIN devices d ON d.id = fe.device_id
+      ${where}
+      ORDER BY fe.recovered_at DESC
+      LIMIT ?
+    `, params);
+    res.json(faults);
+  } catch (error) {
+    console.error('获取历史故障失败:', error);
+    res.status(500).json({ error: '获取历史故障失败' });
   }
 });
 
