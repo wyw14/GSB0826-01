@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, RefreshCw, Layout, Grid, Network, Users, Shield, User as UserIcon, LogOut, Menu, X } from 'lucide-react';
+import { Plus, RefreshCw, Layout, Grid, Network, Users, Shield, User as UserIcon, LogOut, Menu, X, AlertTriangle } from 'lucide-react';
 import { api } from './api';
 import StatsCard from './components/StatsCard';
 import DeviceCard from './components/DeviceCard';
@@ -7,6 +7,7 @@ import DeviceForm from './components/DeviceForm';
 import TopologyView from './components/TopologyView';
 import AuthPage from './components/AuthPage';
 import UserManagement from './components/UserManagement';
+import FaultEvents from './components/FaultEvents';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -17,6 +18,8 @@ function App() {
     total: 0,
     online: 0,
     offline: 0,
+    fault: 0,
+    pending: 0,
     unknown: 0,
     avgResponseTime: 0
   });
@@ -80,7 +83,7 @@ function App() {
     api.auth.logout();
     setCurrentUser(null);
     setDevices([]);
-    setStats({ total: 0, online: 0, offline: 0, unknown: 0, avgResponseTime: 0 });
+    setStats({ total: 0, online: 0, offline: 0, fault: 0, pending: 0, unknown: 0, avgResponseTime: 0 });
   };
 
   const handleAddDevice = async (deviceData) => {
@@ -126,6 +129,15 @@ function App() {
       setError(err.message || '手动检查失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeviceCheck = async (device) => {
+    try {
+      await api.checkDevice(device.id);
+      setTimeout(fetchData, 1500);
+    } catch (err) {
+      setError(err.message || '设备检查失败');
     }
   };
 
@@ -179,6 +191,17 @@ function App() {
               >
                 <Grid size={18} />
                 设备监控
+              </button>
+              <button
+                onClick={() => setActiveTab('faults')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  activeTab === 'faults'
+                    ? 'bg-blue-50 text-blue-600'
+                    : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                <AlertTriangle size={18} />
+                故障事件
               </button>
               {isAdmin && (
                 <button
@@ -235,6 +258,17 @@ function App() {
             >
               <Grid size={18} />
               设备监控
+            </button>
+            <button
+              onClick={() => { setActiveTab('faults'); setMobileMenuOpen(false); }}
+              className={`flex items-center gap-2 w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === 'faults'
+                  ? 'bg-blue-50 text-blue-600'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <AlertTriangle size={18} />
+              故障事件
             </button>
             {isAdmin && (
               <button
@@ -334,6 +368,7 @@ function App() {
                       device={device}
                       onEdit={isAdmin ? handleEditClick : null}
                       onDelete={isAdmin ? handleDeleteDevice : null}
+                      onCheck={isAdmin ? handleDeviceCheck : null}
                     />
                   ))}
                 </div>
@@ -365,6 +400,23 @@ function App() {
               )}
             </div>
           </div>
+        </main>
+      )}
+
+      {activeTab === 'faults' && (
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md flex items-center justify-between">
+              {error}
+              <button
+                onClick={() => setError(null)}
+                className="text-red-500 hover:text-red-700"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          <FaultEvents />
         </main>
       )}
 
