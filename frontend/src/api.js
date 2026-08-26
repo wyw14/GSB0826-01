@@ -108,6 +108,15 @@ export const api = {
   checkAll: () => request('/check', {
     method: 'POST'
   }),
+  checkDevice: (id) => request(`/devices/${id}/check`, {
+    method: 'POST'
+  }),
+  getActiveIncidents: () => request('/incidents/active'),
+  getIncidentHistory: ({ deviceId, limit = 50, offset = 0 } = {}) => {
+    const params = new URLSearchParams({ limit, offset });
+    if (deviceId) params.set('device_id', deviceId);
+    return request(`/incidents/history?${params.toString()}`);
+  },
   
   login: (username, password) => request('/auth/login', {
     method: 'POST',

@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, RefreshCw, Layout, Grid, Network, Users, Shield, User as UserIcon, LogOut, Menu, X } from 'lucide-react';
+import { Plus, RefreshCw, Layout, Grid, Network, Users, Shield, User as UserIcon, LogOut, Menu, X, AlertTriangle } from 'lucide-react';
 import { api } from './api';
 import StatsCard from './components/StatsCard';
 import DeviceCard from './components/DeviceCard';
 import DeviceForm from './components/DeviceForm';
 import TopologyView from './components/TopologyView';
+import IncidentPanel from './components/IncidentPanel';
 import AuthPage from './components/AuthPage';
 import UserManagement from './components/UserManagement';
 
@@ -24,8 +25,11 @@ function App() {
   const [showForm, setShowForm] = useState(false);
   const [editingDevice, setEditingDevice] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [checkingDeviceId, setCheckingDeviceId] = useState(null);
   const [error, setError] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeIncidents, setActiveIncidents] = useState([]);
+  const [incidentHistory, setIncidentHistory] = useState({ incidents: [], total: 0 });
 
   const checkAuth = useCallback(async () => {
     if (!api.auth.isAuthenticated()) {
@@ -51,12 +55,16 @@ function App() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [devicesData, statsData] = await Promise.all([
+      const [devicesData, statsData, activeData, historyData] = await Promise.all([
         api.getDevices(),
-        api.getStats()
+        api.getStats(),
+        api.getActiveIncidents(),
+        api.getIncidentHistory({ limit: 50 })
       ]);
       setDevices(devicesData);
       setStats(statsData);
+      setActiveIncidents(activeData);
+      setIncidentHistory(historyData);
       setError(null);
     } catch (err) {
       setError(err.message || '获取数据失败');
@@ -81,6 +89,8 @@ function App() {
     setCurrentUser(null);
     setDevices([]);
     setStats({ total: 0, online: 0, offline: 0, unknown: 0, avgResponseTime: 0 });
+    setActiveIncidents([]);
+    setIncidentHistory({ incidents: [], total: 0 });
   };
 
   const handleAddDevice = async (deviceData) => {
@@ -121,11 +131,25 @@ function App() {
     setLoading(true);
     try {
       await api.checkAll();
-      setTimeout(fetchData, 2000);
+      setError(null);
+      setTimeout(fetchData, 1000);
     } catch (err) {
       setError(err.message || '手动检查失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCheckDevice = async (device) => {
+    setCheckingDeviceId(device.id);
+    try {
+      await api.checkDevice(device.id);
+      setError(null);
+      setTimeout(fetchData, 1000);
+    } catch (err) {
+      setError(err.message || '触发检查失败');
+    } finally {
+      setCheckingDeviceId(null);
     }
   };
 
@@ -179,6 +203,22 @@ function App() {
               >
                 <Grid size={18} />
                 设备监控
+              </button>
+              <button
+                onClick={() => setActiveTab('incidents')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${
+                  activeTab === 'incidents'
+                    ? 'bg-blue-50 text-blue-600'
+                    : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                <AlertTriangle size={18} />
+                故障事件
+                {activeIncidents.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">
+                    {activeIncidents.length}
+                  </span>
+                )}
               </button>
               {isAdmin && (
                 <button
@@ -235,6 +275,22 @@ function App() {
             >
               <Grid size={18} />
               设备监控
+            </button>
+            <button
+              onClick={() => { setActiveTab('incidents'); setMobileMenuOpen(false); }}
+              className={`flex items-center gap-2 w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === 'incidents'
+                  ? 'bg-blue-50 text-blue-600'
+                  : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <AlertTriangle size={18} />
+              故障事件
+              {activeIncidents.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">
+                  {activeIncidents.length}
+                </span>
+              )}
             </button>
             {isAdmin && (
               <button
@@ -334,6 +390,8 @@ function App() {
                       device={device}
                       onEdit={isAdmin ? handleEditClick : null}
                       onDelete={isAdmin ? handleDeleteDevice : null}
+                      onCheck={isAdmin ? handleCheckDevice : null}
+                      checking={checkingDeviceId === device.id}
                     />
                   ))}
                 </div>
@@ -365,6 +423,26 @@ function App() {
               )}
             </div>
           </div>
+        </main>
+      )}
+
+      {activeTab === 'incidents' && (
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          {error && (
+            <div className="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md flex items-center justify-between">
+              {error}
+              <button
+                onClick={() => setError(null)}
+                className="text-red-500 hover:text-red-700"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          <IncidentPanel
+            activeIncidents={activeIncidents}
+            historyData={incidentHistory}
+          />
         </main>
       )}
 

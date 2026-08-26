@@ -1,24 +1,16 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Network } from 'lucide-react';
+import { getMonitorStatus, statusMeta } from '../monitorStatus';
 
 export default function TopologyView({ devices }) {
   const [selectedDevice, setSelectedDevice] = useState(null);
 
-  const onlineDevices = devices.filter(d => d.is_online === 1);
-  const offlineDevices = devices.filter(d => d.is_online === 0);
-  const unknownDevices = devices.filter(d => d.is_online === null);
+  const onlineDevices = devices.filter(d => getMonitorStatus(d) === 'online');
+  const offlineDevices = devices.filter(d => getMonitorStatus(d) === 'offline');
+  const unknownDevices = devices.filter(d => getMonitorStatus(d) === 'pending');
 
-  const getStatusColor = (device) => {
-    if (device.is_online === 1) return 'bg-green-500';
-    if (device.is_online === 0) return 'bg-red-500';
-    return 'bg-gray-400';
-  };
-
-  const getStatusBorder = (device) => {
-    if (device.is_online === 1) return 'border-green-300';
-    if (device.is_online === 0) return 'border-red-300';
-    return 'border-gray-300';
-  };
+  const getStatusColor = (device) => statusMeta(getMonitorStatus(device)).dotClass;
+  const getStatusBorder = (device) => statusMeta(getMonitorStatus(device)).borderClass;
 
   const formatTime = (isoString) => {
     if (!isoString) return '-';
@@ -40,11 +32,11 @@ export default function TopologyView({ devices }) {
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 bg-red-500 rounded-full"></span>
-            <span className="text-gray-600">离线 {offlineDevices.length}</span>
+            <span className="text-gray-600">故障中 {offlineDevices.length}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-gray-400 rounded-full"></span>
-            <span className="text-gray-600">未知 {unknownDevices.length}</span>
+            <span className="w-3 h-3 bg-amber-500 rounded-full"></span>
+            <span className="text-gray-600">待确认 {unknownDevices.length}</span>
           </div>
         </div>
       </div>
@@ -90,11 +82,16 @@ export default function TopologyView({ devices }) {
                         {device.address}
                         {device.type === 'tcp' && <span className="text-blue-500">:{device.port}</span>}
                       </div>
-                      {device.response_time && device.is_online === 1 && (
+                      {device.response_time && getMonitorStatus(device) === 'online' && (
                         <div className="text-xs text-blue-500 mt-1">
                           {device.response_time}ms
                         </div>
                       )}
+                      <div className="text-xs mt-1">
+                        <span className={`px-1.5 py-0.5 rounded-full ${statusMeta(getMonitorStatus(device)).badgeClass}`}>
+                          {statusMeta(getMonitorStatus(device)).label}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>

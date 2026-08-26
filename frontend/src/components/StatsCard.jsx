@@ -1,9 +1,9 @@
 import React from 'react';
-import { Activity, Wifi, WifiOff, Box, Clock } from 'lucide-react';
+import { Activity, Wifi, WifiOff, Box, Clock, HelpCircle } from 'lucide-react';
 
 export default function StatsCard({ stats }) {
-  const onlineRate = stats.total > 0 
-    ? ((stats.online / stats.total) * 100).toFixed(1) 
+  const onlineRate = stats.total > 0
+    ? ((stats.online / stats.total) * 100).toFixed(1)
     : 0;
 
   return (
@@ -38,8 +38,20 @@ export default function StatsCard({ stats }) {
             <WifiOff size={20} />
           </div>
           <div>
-            <p className="text-sm text-gray-500">离线设备</p>
+            <p className="text-sm text-gray-500">故障中</p>
             <p className="text-2xl font-bold text-red-600">{stats.offline}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
+            <HelpCircle size={20} />
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">待确认</p>
+            <p className="text-2xl font-bold text-amber-600">{stats.unknown}</p>
           </div>
         </div>
       </div>
