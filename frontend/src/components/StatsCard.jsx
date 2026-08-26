@@ -1,9 +1,9 @@
 import React from 'react';
-import { Activity, Wifi, WifiOff, Box, Clock } from 'lucide-react';
+import { Activity, Wifi, WifiOff, Box, Clock, Loader2, AlertTriangle } from 'lucide-react';
 
 export default function StatsCard({ stats }) {
-  const onlineRate = stats.total > 0 
-    ? ((stats.online / stats.total) * 100).toFixed(1) 
+  const onlineRate = stats.total > 0
+    ? ((stats.online / stats.total) * 100).toFixed(1)
     : 0;
 
   return (
@@ -26,8 +26,8 @@ export default function StatsCard({ stats }) {
             <Wifi size={20} />
           </div>
           <div>
-            <p className="text-sm text-gray-500">在线设备</p>
-            <p className="text-2xl font-bold text-green-600">{stats.online}</p>
+            <p className="text-sm text-gray-500">已恢复/在线</p>
+            <p className="text-2xl font-bold text-green-600">{stats.online || 0}</p>
           </div>
         </div>
       </div>
@@ -35,11 +35,23 @@ export default function StatsCard({ stats }) {
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-red-100 text-red-600 rounded-lg">
-            <WifiOff size={20} />
+            <AlertTriangle size={20} />
           </div>
           <div>
-            <p className="text-sm text-gray-500">离线设备</p>
-            <p className="text-2xl font-bold text-red-600">{stats.offline}</p>
+            <p className="text-sm text-gray-500">故障中</p>
+            <p className="text-2xl font-bold text-red-600">{stats.fault || 0}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
+            <Loader2 size={20} />
+          </div>
+          <div>
+            <p className="text-sm text-gray-500">待确认</p>
+            <p className="text-2xl font-bold text-amber-600">{stats.pending || 0}</p>
           </div>
         </div>
       </div>
