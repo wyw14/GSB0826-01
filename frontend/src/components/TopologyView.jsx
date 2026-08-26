@@ -1,30 +1,17 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Network } from 'lucide-react';
+import { getConfirmedStatus, getStatusMeta, formatTime } from '../faultStatus';
 
 export default function TopologyView({ devices }) {
   const [selectedDevice, setSelectedDevice] = useState(null);
 
-  const onlineDevices = devices.filter(d => d.is_online === 1);
-  const offlineDevices = devices.filter(d => d.is_online === 0);
-  const unknownDevices = devices.filter(d => d.is_online === null);
+  // 按统一的确认状态分类，与设备卡/统计卡保持一致
+  const faultedDevices = devices.filter(d => getConfirmedStatus(d) === 'faulted');
+  const recoveredDevices = devices.filter(d => getConfirmedStatus(d) === 'recovered');
+  const pendingDevices = devices.filter(d => getConfirmedStatus(d) === 'pending');
 
-  const getStatusColor = (device) => {
-    if (device.is_online === 1) return 'bg-green-500';
-    if (device.is_online === 0) return 'bg-red-500';
-    return 'bg-gray-400';
-  };
-
-  const getStatusBorder = (device) => {
-    if (device.is_online === 1) return 'border-green-300';
-    if (device.is_online === 0) return 'border-red-300';
-    return 'border-gray-300';
-  };
-
-  const formatTime = (isoString) => {
-    if (!isoString) return '-';
-    const date = new Date(isoString);
-    return date.toLocaleString('zh-CN');
-  };
+  const getStatusColor = (device) => getStatusMeta(device).dotCls;
+  const getStatusBorder = (device) => getStatusMeta(device).borderCls;
 
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -35,16 +22,16 @@ export default function TopologyView({ devices }) {
         </div>
         <div className="flex gap-4 text-sm">
           <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-green-500 rounded-full"></span>
-            <span className="text-gray-600">在线 {onlineDevices.length}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 bg-red-500 rounded-full"></span>
-            <span className="text-gray-600">离线 {offlineDevices.length}</span>
+            <span className="text-gray-600">故障中 {faultedDevices.length}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-gray-400 rounded-full"></span>
-            <span className="text-gray-600">未知 {unknownDevices.length}</span>
+            <span className="w-3 h-3 bg-green-500 rounded-full"></span>
+            <span className="text-gray-600">已恢复 {recoveredDevices.length}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 bg-amber-400 rounded-full"></span>
+            <span className="text-gray-600">待确认 {pendingDevices.length}</span>
           </div>
         </div>
       </div>
@@ -152,6 +139,12 @@ export default function TopologyView({ devices }) {
             <div>
               <div className="text-gray-500">上次检测</div>
               <div className="font-medium">{formatTime(selectedDevice.last_check)}</div>
+            </div>
+            <div>
+              <div className="text-gray-500">故障状态</div>
+              <div className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${getStatusMeta(selectedDevice).badgeCls}`}>
+                {getStatusMeta(selectedDevice).label}
+              </div>
             </div>
           </div>
         </div>

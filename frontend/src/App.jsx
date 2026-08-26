@@ -7,6 +7,7 @@ import DeviceForm from './components/DeviceForm';
 import TopologyView from './components/TopologyView';
 import AuthPage from './components/AuthPage';
 import UserManagement from './components/UserManagement';
+import FaultPanel from './components/FaultPanel';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -273,6 +274,8 @@ function App() {
           )}
 
           <StatsCard stats={stats} />
+
+          <FaultPanel />
 
           <div className="bg-white rounded-lg shadow-sm border border-gray-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 border-b">
